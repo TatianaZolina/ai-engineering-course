@@ -63,7 +63,9 @@ CASES = json.loads(
 # технические вопросы ещё уходят не туда.
 # ------------------------------------------------------------------
 TECH_WORDS = [
-    "ошибк", "оборудован", "стано", "датчик", "mes",
+    "насос", "клапан", "редуктор", "двигател", "подшипник",
+    "станок", "ошибк", "датчик", "шум", "перезапуст", 
+    "давлен", "гидросистем", "температур", "вибрац", "розлив", "пресс"
 ]
 
 # Основы слов, при которых обращение НЕМЕДЛЕННО уходит человеку.
@@ -104,7 +106,11 @@ def mentions_equipment(question: str) -> bool:
     Пройди по _tokens(question), нормализуй каждое слово через _norm(...)
     и проверь, есть ли оно в REGISTRY_LOOKUP.
     """
-    raise NotImplementedError("TODO 2: поиск кода оборудования в вопросе")
+    tokens = question.split()
+    for token in tokens:
+        if _norm(token) in REGISTRY_LOOKUP:
+            return True
+    return False
 
 
 # ====================================================================
@@ -127,7 +133,11 @@ def classify(question: str) -> str:
       * основа из TECH_WORDS ИЛИ код из реестра      -> "technical";
       * иначе                                        -> "general".
     """
-    raise NotImplementedError("TODO 3: классификатор правил")
+    if _has_word(question, SAFETY_WORDS):
+        return "safety"
+    if _has_word(question, TECH_WORDS) or mentions_equipment(question):
+        return "technical"
+    return "general"
 
 
 # ====================================================================
@@ -159,31 +169,44 @@ MIN_QUESTION_LEN = 4
 
 
 def build_router_chain(model):
-    """Вилка маршрутов. Вход {"question": ...}, выход {"route", "answer"}.
+    """Собирает маршруты в вилку RunnableBranch (TODO 4)."""
+    
+    safety_branch = RunnableLambda(
+        lambda _: {"route": "safety", "answer": "Пожалуйста, немедленно свяжитесь с диспетчером. Сообщение передано специалисту.", "sources": []}
+    )
+    clarify_branch = RunnableLambda(
+        lambda _: {"route": "clarify", "answer": "Пожалуйста, переформулируйте вопрос: он пустой или слишком короткий.", "sources": []}
+    )
 
-    TODO 4. RunnableBranch перебирает пары (условие, ветка) и запускает
-    первую ветку, чьё условие сработало; последний аргумент — ветка
-    по умолчанию. Собери вилку из четырёх маршрутов:
+    technical_branch = (
+        TECH_PROMPT 
+        | model 
+        | StrOutputParser() 
+        | RunnableLambda(lambda ans: {"route": "technical", "answer": ans, "sources": []})
+    )
+    general_branch = (
+        GENERAL_PROMPT 
+        | model 
+        | StrOutputParser() 
+        | RunnableLambda(lambda ans: {"route": "general", "answer": ans, "sources": []})
+    )
 
-      1) len(x["question"].strip()) < MIN_QUESTION_LEN
-             -> wrap("уточнить", CLARIFY_ANSWER)
-      2) classify(...) == "safety"
-             -> wrap("safety -> человеку", SAFETY_ANSWER)   # БЕЗ модели!
-      3) classify(...) == "technical"
-             -> wrap("technical", tech_chain.invoke(x))
-      4) по умолчанию
-             -> wrap("general", general_chain.invoke(x))
+    def _route(x):
+        q = x["question"]
+        if not q.strip() or len(q.split()) <= 1:
+            return {**x, "route": "clarify"}
+        return {**x, "route": classify(q)}
 
-    Каждая ветка — RunnableLambda(lambda x: ...). Условие — обычная
-    lambda x: ... (первым элементом пары).
-    """
-    tech_chain = TECH_PROMPT | model | StrOutputParser()
-    general_chain = GENERAL_PROMPT | model | StrOutputParser()
-
-    def wrap(route, answer):
-        return {"route": route, "answer": answer}
-
-    raise NotImplementedError("TODO 4: собери RunnableBranch из четырёх маршрутов")
+    return (
+        RunnableLambda(_route)
+        | RunnableBranch(
+            (lambda x: x["route"] == "safety", safety_branch),
+            (lambda x: x["route"] == "clarify", clarify_branch),
+            (lambda x: x["route"] == "technical", technical_branch),
+            (lambda x: x["route"] == "general", general_branch),
+            general_branch,  # ветка по умолчанию
+        )
+    )
 
 
 # ====================================================================
