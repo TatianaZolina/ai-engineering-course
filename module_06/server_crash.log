@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  File "D:\cifra\ai-engineering-course\module_06\mcp_client_demo.py", line 341, in <module>
+    app.run(transport="stdio")
+    ^^^
+NameError: name 'app' is not defined

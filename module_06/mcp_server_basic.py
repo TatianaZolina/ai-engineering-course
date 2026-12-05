@@ -195,33 +195,24 @@ def list_equipment() -> str:
 
 @app.tool()
 def get_equipment_status(equipment_id: str) -> dict:
-    """Возвращает текущий статус оборудования по его id.
+    """Возвращает текущий статус оборудования по его id."""
+    result = {}
+    
+    if equipment_id not in EQUIPMENT:
+        result = {"ok": False, "error": f"Оборудование {equipment_id} не найдено"}
+        log_action("get_equipment_status", {"equipment_id": equipment_id}, result)
+        return result
 
-    TODO 2: сейчас всегда возвращает заглушку "не реализовано" — замени
-    тело функции на реальную логику.
-
-    Что сделать:
-      1. Залогировать вызов: log_action("get_equipment_status",
-         {"equipment_id": equipment_id}, result) — result нужно собрать
-         до вызова log_action, поэтому логируй в самом конце, прямо перед
-         return (или через промежуточную переменную result).
-      2. Если equipment_id нет в EQUIPMENT — вернуть
-         {"ok": False, "error": f"Оборудование {equipment_id} не найдено"}.
-      3. Вызвать _simulate_corporate_lookup(equipment_id) — это и есть
-         обращение к «боевой системе». Оберни вызов в try/except
-         CorporateSystemUnavailable as exc и в случае ошибки верни
-         {"ok": False, "error": str(exc)} — инструмент не должен падать
-         с исключением наружу, он обязан вернуть предсказуемую структуру
-         даже при сбое.
-      4. Если всё ок — вернуть {"ok": True, **EQUIPMENT[equipment_id]}
-         (или собрать словарь полей явно: equipment_id, name, status,
-         location, last_service_date).
-
-    Это инструмент только для чтения — идемпотентный, его можно вызывать
-    сколько угодно раз подряд без побочных эффектов.
-    """
-    return {"ok": False, "error": "TODO 2 ещё не реализован"}
-
+    try:
+        _simulate_corporate_lookup(equipment_id)
+        # Если ошибки нет, отдаем данные оборудования
+        result = {"ok": True, **EQUIPMENT[equipment_id]}
+        log_action("get_equipment_status", {"equipment_id": equipment_id}, result)
+        return result
+    except CorporateSystemUnavailable as exc:
+        result = {"ok": False, "error": str(exc)}
+        log_action("get_equipment_status", {"equipment_id": equipment_id}, result)
+        return result
 
 # ====================================================================
 #  TODO 3 — инструмент записи: create_incident
@@ -234,44 +225,44 @@ def create_incident(
     priority: str,
     role: str = "viewer",
 ) -> dict:
-    """Создаёт заявку на инцидент по оборудованию и сохраняет её локально.
+    """Создаёт заявку на инцидент по оборудованию и сохраняет её локально."""
+    result = {}
+    
+    if role not in ALLOWED_TO_CREATE_INCIDENT:
+        result = {"ok": False, "error": f"Роль {role!r} не имеет прав на создание инцидентов"}
+        log_action("create_incident", {"equipment_id": equipment_id, "priority": priority, "role": role}, result)
+        return result
 
-    TODO 3: сейчас всегда возвращает заглушку "не реализовано" — замени
-    тело функции на реальную логику.
+    if equipment_id not in EQUIPMENT:
+        result = {"ok": False, "error": f"Оборудование {equipment_id} не найдено"}
+        log_action("create_incident", {"equipment_id": equipment_id, "priority": priority, "role": role}, result)
+        return result
 
-    Что сделать, по шагам (порядок важен — сначала права, потом входные
-    данные, и только потом запись):
-      1. Проверка прав: если role не в ALLOWED_TO_CREATE_INCIDENT — вернуть
-         {"ok": False, "error": f"Роль {role!r} не имеет прав на создание "
-         "инцидентов"}. Это и есть «права пользователя» из лекции: read-
-         инструмент (get_equipment_status) доступен всем, write-инструмент
-         (create_incident) — только ролям engineer/admin.
-      2. Проверка оборудования: если equipment_id нет в EQUIPMENT — вернуть
-         {"ok": False, "error": f"Оборудование {equipment_id} не найдено"}.
-      3. Проверка параметра: если priority не в ALLOWED_PRIORITIES —
-         вернуть {"ok": False, "error": f"Недопустимый приоритет {priority!r},"
-         f" ожидается один из {sorted(ALLOWED_PRIORITIES)}"}.
-      4. Если все проверки пройдены — собрать инцидент:
-             incident = {
-                 "id": uuid.uuid4().hex[:8],
-                 "equipment_id": equipment_id,
-                 "description": description,
-                 "priority": priority,
-                 "status": "open",
-                 "created_at": datetime.now(timezone.utc).isoformat(),
-             }
-         сохранить его через _save_incident(incident) и вернуть
-         {"ok": True, "incident": incident}.
-      5. В любом случае (успех или отказ на любом шаге) — залогировать
-         вызов через log_action("create_incident",
-         {"equipment_id": equipment_id, "priority": priority, "role": role},
-         result) перед return.
+    if priority not in ALLOWED_PRIORITIES:
+        result = {"ok": False, "error": f"Недопустимый приоритет {priority!r}, ожидается один из {sorted(ALLOWED_PRIORITIES)}"}
+        log_action("create_incident", {"equipment_id": equipment_id, "priority": priority, "role": role}, result)
+        return result
 
-    В отличие от get_equipment_status, это НЕ идемпотентная операция:
-    два одинаковых вызова создадут два разных инцидента с разными id.
-    """
-    return {"ok": False, "error": "TODO 3 ещё не реализован"}
+    incident = {
+        "id": uuid.uuid4().hex[:8],
+        "equipment_id": equipment_id,
+        "description": description,
+        "priority": priority,
+        "status": "open",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    _save_incident(incident)
+    
+    result = {"ok": True, "incident": incident}
+    log_action("create_incident", {"equipment_id": equipment_id, "priority": priority, "role": role}, result)
+    return result
 
 
 if __name__ == "__main__":
-    app.run(transport="stdio")
+    import traceback
+    try:
+        app.run(transport="stdio")
+    except BaseException as e:
+        with open("server_crash.log", "w", encoding="utf-8") as f:
+            f.write(traceback.format_exc())
+        raise
